@@ -1,0 +1,135 @@
+package com.example.crysfortuna
+import android.app.Activity
+import android.content.*
+import android.graphics.Color
+import android.graphics.Typeface
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.*
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import androidx.appcompat.app.AppCompatActivity
+
+class MainActivity : AppCompatActivity() {
+
+    private var mult = 2
+    private var sharp = 30
+    private lateinit var status: TextView
+    private lateinit var go: Button
+    private var running = false
+    private val h = Handler(Looper.getMainLooper())
+
+    private val CAP = 77
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#07090F"))
+            setPadding(48, 48, 48, 48)
+        }
+        fun label(t: String, size: Float, col: String, bold: Boolean = false) = TextView(this).apply {
+            text = t; textSize = size; setTextColor(Color.parseColor(col))
+            if (bold) setTypeface(null, Typeface.BOLD)
+            setPadding(0, 12, 0, 12)
+        }
+
+        root.addView(label("CRYSFORTUNA", 30f, "#00E5FF", true))
+        root.addView(label("Game booster with frame generation", 13f, "#7D89A8"))
+
+        status = label("Battery and heat loading", 14f, "#2CFF8F")
+        root.addView(status)
+
+        root.addView(label("Presets", 13f, "#7D89A8"))
+        val pr = LinearLayout(this)
+        fun pbtn(n: String, m: Int, s: Int) = Button(this).apply {
+            text = n; setOnClickListener { mult = m; sharp = s; toast(n + " set") }
+        }
+        pr.addView(pbtn("Balanced", 2, 30), LinearLayout.LayoutParams(0, -2, 1f))
+        pr.addView(pbtn("Max Smooth", 3, 20), LinearLayout.LayoutParams(0, -2, 1f))
+        pr.addView(pbtn("Battery", 2, 10), LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(pr)
+
+        root.addView(label("Multiplier", 13f, "#7D89A8"))
+        val mr = LinearLayout(this)
+        for (m in 2..4) {
+            mr.addView(Button(this).apply {
+                text = m.toString() + "x"
+                setOnClickListener { mult = m; toast("Multiplier " + m + "x") }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        root.addView(mr)
+
+        root.addView(label("Sharpen", 13f, "#7D89A8"))
+        root.addView(SeekBar(this).apply {
+            max = 100; progress = sharp
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { sharp = p }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        })
+
+        root.addView(Button(this).apply {
+            text = "Do not disturb settings"
+            setOnClickListener { startActivity(Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS)) }
+        })
+
+        go = Button(this).apply {
+            text = "START"; textSize = 20f
+            setBackgroundColor(Color.parseColor("#00E5FF"))
+            setOnClickListener { if (running) stopBoost() else askOverlay() }
+        }
+        root.addView(go, LinearLayout.LayoutParams(-1, 180).apply { topMargin = 40 })
+
+        setContentView(ScrollView(this).apply { addView(root) })
+        tick()
+    }
+
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
+
+    private fun tick() {
+        val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
+        val lvl = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val temp = (i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
+        status.text = "Battery " + lvl + "%   Heat " + temp + " C"
+        status.setTextColor(Color.parseColor(if (temp > 42) "#FF4D6D" else "#2CFF8F"))
+        h.postDelayed({ tick() }, 3000)
+    }
+
+    private fun askOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            toast("Allow draw over other apps, then press START again")
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
+            return
+        }
+        val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(mpm.createScreenCaptureIntent(), CAP)
+    }
+
+    override fun onActivityResult(rc: Int, res: Int, data: Intent?) {
+        super.onActivityResult(rc, res, data)
+        if (rc == CAP && res == Activity.RESULT_OK && data != null) {
+            val i = Intent(this, BoostService::class.java)
+            i.putExtra("code", res)
+            i.putExtra("data", data)
+            i.putExtra("mult", mult)
+            i.putExtra("sharp", sharp / 100f)
+            startForegroundService(i)
+            running = true
+            go.text = "STOP"
+            go.setBackgroundColor(Color.parseColor("#FF4D6D"))
+            toast("Open your game now")
+        }
+    }
+
+    private fun stopBoost() {
+        stopService(Intent(this, BoostService::class.java))
+        running = false
+        go.text = "START"
+        go.setBackgroundColor(Color.parseColor("#00E5FF"))
+    }
+}
