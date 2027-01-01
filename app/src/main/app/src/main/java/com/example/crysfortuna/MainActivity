@@ -1,143 +1,80 @@
 package com.example.crysfortuna
 
-import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.Color
-import android.graphics.Typeface
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
-import android.os.BatteryManager
-import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
 
-    private var mult = 2
-    private var sharp = 30
-    private lateinit var status: TextView
-    private lateinit var go: Button
     private var running = false
-    private val handler = Handler(Looper.getMainLooper())
     private val CAP = 77
+    private var go: Button? = null
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-
-        if (Build.VERSION.SDK_INT >= 33) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 5)
+        try {
+            build()
+        } catch (e: Throwable) {
+            showError(e)
         }
+    }
 
+    private fun showError(e: Throwable) {
+        val tv = TextView(this)
+        tv.text = "CRASH\n\n" + android.util.Log.getStackTraceString(e)
+        tv.setTextColor(Color.RED)
+        tv.setBackgroundColor(Color.BLACK)
+        tv.textSize = 12f
+        tv.setPadding(24, 96, 24, 24)
+        val sv = ScrollView(this)
+        sv.addView(tv)
+        setContentView(sv)
+    }
+
+    private fun build() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(Color.parseColor("#07090F"))
         root.setPadding(48, 96, 48, 48)
 
-        fun label(t: String, size: Float, col: String, bold: Boolean): TextView {
-            val tv = TextView(this)
-            tv.text = t
-            tv.textSize = size
-            tv.setTextColor(Color.parseColor(col))
-            if (bold) tv.setTypeface(null, Typeface.BOLD)
-            tv.setPadding(0, 12, 0, 12)
-            return tv
-        }
+        val title = TextView(this)
+        title.text = "CRYSFORTUNA"
+        title.textSize = 30f
+        title.setTextColor(Color.parseColor("#00E5FF"))
+        root.addView(title)
 
-        root.addView(label("CRYSFORTUNA", 30f, "#00E5FF", true))
-        root.addView(label("Game booster with frame generation", 13f, "#7D89A8", false))
+        val sub = TextView(this)
+        sub.text = "App opened fine. Tap START to test."
+        sub.setTextColor(Color.parseColor("#7D89A8"))
+        root.addView(sub)
 
-        status = label("Battery and heat loading", 14f, "#2CFF8F", false)
-        root.addView(status)
-
-        root.addView(label("Presets", 13f, "#7D89A8", false))
-        val presets = LinearLayout(this)
-        fun presetBtn(n: String, m: Int, s: Int): Button {
-            val bt = Button(this)
-            bt.text = n
-            bt.setOnClickListener { mult = m; sharp = s; toast(n + " set") }
-            return bt
-        }
-        presets.addView(presetBtn("Balanced", 2, 30), LinearLayout.LayoutParams(0, -2, 1f))
-        presets.addView(presetBtn("Max Smooth", 3, 20), LinearLayout.LayoutParams(0, -2, 1f))
-        presets.addView(presetBtn("Battery", 2, 10), LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(presets)
-
-        root.addView(label("Multiplier", 13f, "#7D89A8", false))
-        val multRow = LinearLayout(this)
-        for (m in 2..4) {
-            val bt = Button(this)
-            bt.text = m.toString() + "x"
-            bt.setOnClickListener { mult = m; toast("Multiplier " + m + "x") }
-            multRow.addView(bt, LinearLayout.LayoutParams(0, -2, 1f))
-        }
-        root.addView(multRow)
-
-        root.addView(label("Sharpen", 13f, "#7D89A8", false))
-        val seek = SeekBar(this)
-        seek.max = 100
-        seek.progress = sharp
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { sharp = p }
-            override fun onStartTrackingTouch(s: SeekBar?) {}
-            override fun onStopTrackingTouch(s: SeekBar?) {}
-        })
-        root.addView(seek)
-
-        val dnd = Button(this)
-        dnd.text = "Do not disturb settings"
-        dnd.setOnClickListener {
+        val bt = Button(this)
+        bt.text = "START"
+        bt.setOnClickListener {
             try {
-                startActivity(Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS))
-            } catch (e: Exception) {
-                toast("Not available on this phone")
+                if (running) stopBoost() else askOverlay()
+            } catch (e: Throwable) {
+                showError(e)
             }
         }
-        root.addView(dnd)
+        go = bt
+        root.addView(bt)
 
-        go = Button(this)
-        go.text = "START"
-        go.textSize = 20f
-        go.setBackgroundColor(Color.parseColor("#00E5FF"))
-        go.setOnClickListener { if (running) stopBoost() else askOverlay() }
-        root.addView(go, LinearLayout.LayoutParams(-1, 180).apply { topMargin = 40 })
-
-        val scroll = ScrollView(this)
-        scroll.addView(root)
-        setContentView(scroll)
-        tick()
-    }
-
-    private fun toast(t: String) {
-        Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun tick() {
-        try {
-            val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
-            val lvl = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val temp = (i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
-            status.text = "Battery " + lvl + "%   Heat " + temp + " C"
-            status.setTextColor(Color.parseColor(if (temp > 42) "#FF4D6D" else "#2CFF8F"))
-        } catch (e: Exception) {
-            status.text = "Battery info not available"
-        }
-        handler.postDelayed({ tick() }, 3000)
+        setContentView(root)
     }
 
     private fun askOverlay() {
         if (!Settings.canDrawOverlays(this)) {
-            toast("Allow draw over other apps, then press START again")
+            Toast.makeText(this, "Allow draw over other apps, then press START again", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
             return
         }
@@ -147,24 +84,25 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(rc: Int, res: Int, data: Intent?) {
         super.onActivityResult(rc, res, data)
-        if (rc == CAP && res == RESULT_OK && data != null) {
-            val i = Intent(this, BoostService::class.java)
-            i.putExtra("code", res)
-            i.putExtra("data", data)
-            i.putExtra("mult", mult)
-            i.putExtra("sharp", sharp / 100f)
-            startForegroundService(i)
-            running = true
-            go.text = "STOP"
-            go.setBackgroundColor(Color.parseColor("#FF4D6D"))
-            toast("Open your game now")
+        try {
+            if (rc == CAP && res == RESULT_OK && data != null) {
+                val i = Intent(this, BoostService::class.java)
+                i.putExtra("code", res)
+                i.putExtra("data", data)
+                i.putExtra("mult", 2)
+                i.putExtra("sharp", 0.3f)
+                startForegroundService(i)
+                running = true
+                go?.text = "STOP"
+            }
+        } catch (e: Throwable) {
+            showError(e)
         }
     }
 
     private fun stopBoost() {
         stopService(Intent(this, BoostService::class.java))
         running = false
-        go.text = "START"
-        go.setBackgroundColor(Color.parseColor("#00E5FF"))
+        go?.text = "START"
     }
 }
